@@ -8,6 +8,7 @@ import { findDeviceConfigError } from "./dto/device-config.validator";
 import { DeviceRo } from "./ro/device.ro";
 import { ChannelType } from "../../common/enums/channel-type.enum";
 import { MediaServerService } from "../media-server/media-server.service";
+import { WebhooksService } from "../webhooks/webhooks.service";
 
 @Injectable()
 export class DevicesService implements OnModuleInit, OnModuleDestroy {
@@ -16,6 +17,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         private readonly devicesStore: DevicesStore,
         private readonly logger: Logger,
         private readonly mediaServerService: MediaServerService,
+        private readonly webhooksService: WebhooksService,
     ) { }
 
     public async onModuleInit(): Promise<void> {
@@ -53,6 +55,8 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         const device = this.mapDevice(deviceConfig);
         this.devicesStore.save(device);
         await this.startDeviceStreams(device);
+        // after the streams, so subscribers already see the playbackUrl
+        this.webhooksService.notifyDevicesChanged();
 
         this.logger.log(DEVICES_LOG_MESSAGES.DEVICE_ADDED(device.id), DevicesService.name);
         return device;
@@ -61,6 +65,8 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     public async removeDevice(deviceId: string): Promise<void> {
         const device = this.getById(deviceId);
         this.devicesStore.delete(deviceId);
+        // only after the delete - subscribers ask for the list right away
+        this.webhooksService.notifyDevicesChanged();
 
         // the device is gone even if Wowza is down
         try {
