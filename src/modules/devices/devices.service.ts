@@ -1,9 +1,10 @@
-import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { DevicesStore } from "./devices.store";
 import * as path from 'path';
 import * as fs from 'fs';
 import { CONFIG_DIRECTORY_NAME, DEVICES_CONFIG_FILE_NAME, FILE_ENCODING_UTF8, DEVICES_LOG_MESSAGES, DEVICES_ERROR_MESSAGES, DEVICES_STREAM_LOG_MESSAGES, GENERATE_STREAM_NAME } from "../../common/constants/devices.constants";
 import { ChannelConfig, DeviceConfig } from "./dto/device-config.dto";
+import { findDeviceConfigError } from "./dto/device-config.validator";
 import { DeviceRo } from "./ro/device.ro";
 import { ChannelType } from "../../common/enums/channel-type.enum";
 import { MediaServerService } from "../media-server/media-server.service";
@@ -38,7 +39,54 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         }
         return device;
     }
+
+    public async addDevice(deviceConfig: DeviceConfig): Promise<DeviceRo> {
+        const configError = findDeviceConfigError(deviceConfig);
+        if (configError) {
+            throw new BadRequestException(configError);
+        }
+        if (this.devicesStore.getById(deviceConfig.id)) {
+            throw new ConflictException(DEVICES_ERROR_MESSAGES.ALREADY_EXISTS(deviceConfig.id));
+        }
+
+        // saved before the await, so a second add of the same id gets a conflict
+        const device = this.mapDevice(deviceConfig);
+        this.devicesStore.save(device);
+        await this.startDeviceStreams(device);
+
+        this.logger.log(DEVICES_LOG_MESSAGES.DEVICE_ADDED(device.id), DevicesService.name);
+        return device;
+    }
+
+    public async removeDevice(deviceId: string): Promise<void> {
+        const device = this.getById(deviceId);
+        this.devicesStore.delete(deviceId);
+
+        // the device is gone even if Wowza is down
+        try {
+            await this.stopDeviceStreams(device);
+        } catch (error) {
+            this.logger.error(
+                DEVICES_STREAM_LOG_MESSAGES.STREAM_STOP_FAILED(deviceId),
+                error instanceof Error ? error.stack : String(error),
+                DevicesService.name,
+            );
+        }
+
+        this.logger.log(DEVICES_LOG_MESSAGES.DEVICE_REMOVED(deviceId), DevicesService.name);
+    }
     //====================================================
+
+    private mapDevice(rawDevice: DeviceConfig): DeviceRo {
+        return {
+            id: rawDevice.id,
+            name: rawDevice.name,
+            state: rawDevice.state,
+            channels: rawDevice.channels.map((rawChannel) =>
+                this.mapChannel(rawChannel)
+            ),
+        };
+    }
 
     private mapChannel(rawChannel: ChannelConfig) {
         switch (rawChannel.type) {
@@ -71,14 +119,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
             const rawDevices: DeviceConfig[] = JSON.parse(filedata);
 
-            const devices = rawDevices.map((rawDevice) => ({
-                id: rawDevice.id,
-                name: rawDevice.name,
-                state: rawDevice.state,
-                channels: rawDevice.channels.map((rawChannel) =>
-                    this.mapChannel(rawChannel)
-                ),
-            }));
+            const devices = rawDevices.map((rawDevice) => this.mapDevice(rawDevice));
 
             this.devicesStore.saveAll(devices);
             this.logger.log(DEVICES_LOG_MESSAGES.LOAD_SUCCESS(devices.length, configPath), DevicesService.name);
@@ -97,42 +138,58 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         const devices = this.devicesStore.getAll();
 
         for (const device of devices) {
-            if (!device.channels || !Array.isArray(device.channels)) {
-                continue;
-            }
-
-            for (const channel of device.channels) {
-                if (channel.type === ChannelType.MULTIMEDIA && channel.sourceUrl) {
-                    const streamName = GENERATE_STREAM_NAME(device.id, channel.id);
-
-                    try {
-                        const playbackUrl = await this.mediaServerService.startStream({
-                            streamName,
-                            sourceUrl: channel.sourceUrl,
-                        });
-
-                        // Assign generated playback URL to the channel instance
-                        channel.playbackUrl = playbackUrl;
-
-                        this.logger.log(
-                            DEVICES_STREAM_LOG_MESSAGES.STREAM_INIT_SUCCESS(
-                                device.id,
-                                channel.id,
-                                playbackUrl,
-                            ),
-                        );
-                    } catch (error) {
-                        this.logger.error(
-                            DEVICES_STREAM_LOG_MESSAGES.STREAM_INIT_FAILED(device.id, channel.id),
-                            error,
-                        );
-                    }
-                }
-            }
+            await this.startDeviceStreams(device);
         }
 
         // Persist updated playback URLs back to the store
         this.devicesStore.saveAll(devices);
+    }
+
+    private async startDeviceStreams(device: DeviceRo): Promise<void> {
+        if (!device.channels || !Array.isArray(device.channels)) {
+            return;
+        }
+
+        for (const channel of device.channels) {
+            if (channel.type === ChannelType.MULTIMEDIA && channel.sourceUrl) {
+                const streamName = GENERATE_STREAM_NAME(device.id, channel.id);
+
+                try {
+                    const playbackUrl = await this.mediaServerService.startStream({
+                        streamName,
+                        sourceUrl: channel.sourceUrl,
+                    });
+
+                    // Assign generated playback URL to the channel instance
+                    channel.playbackUrl = playbackUrl;
+
+                    this.logger.log(
+                        DEVICES_STREAM_LOG_MESSAGES.STREAM_INIT_SUCCESS(
+                            device.id,
+                            channel.id,
+                            playbackUrl,
+                        ),
+                    );
+                } catch (error) {
+                    this.logger.error(
+                        DEVICES_STREAM_LOG_MESSAGES.STREAM_INIT_FAILED(device.id, channel.id),
+                        error,
+                    );
+                }
+            }
+        }
+    }
+
+    private async stopDeviceStreams(device: DeviceRo): Promise<void> {
+        if (!device.channels || !Array.isArray(device.channels)) {
+            return;
+        }
+
+        for (const channel of device.channels) {
+            if (channel.type === ChannelType.MULTIMEDIA && channel.sourceUrl) {
+                await this.mediaServerService.stopStream(GENERATE_STREAM_NAME(device.id, channel.id));
+            }
+        }
     }
 
     private async cleanupMultimediaIncomingStreams(): Promise<void> {
@@ -141,15 +198,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
         const devices = this.devicesStore.getAll();
         try {
             for (const device of devices) {
-                if (!device.channels || !Array.isArray(device.channels)) {
-                    continue;
-                }
-
-                for (const channel of device.channels) {
-                    if (channel.type === ChannelType.MULTIMEDIA && channel.sourceUrl) {
-                        await this.mediaServerService.stopStream(GENERATE_STREAM_NAME(device.id, channel.id));
-                    }
-                }
+                await this.stopDeviceStreams(device);
             }
             this.logger.log(DEVICES_LOG_MESSAGES.CLEANUP_SUCCESS, DevicesService.name);
         }
