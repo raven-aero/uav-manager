@@ -38,5 +38,65 @@
                 "kafkaPartition": 1
             }
         ]
+    },
+    {
+        "id": "uav-esri-01",
+        "name": "Esri Florida UAV",
+        "state": "ACTIVE",
+        "channels": [
+            {
+                "id": "esri-video",
+                "type": "MULTIMEDIA",
+                "state": "ACTIVE",
+                "sourceUrl": "rtsp://host.docker.internal:8554/Esri_multiplexer_0.ts"
+            },
+            {
+                "id": "esri-telemetry",
+                "type": "TELEMETRY",
+                "state": "ACTIVE",
+                "kafkaTopic": "telemetry-stream",
+                "kafkaPartition": 2
+            }
+        ]
+    },
+    {
+        "id": "uav-cheyenne-02",
+        "name": "Cheyenne Handoff UAV",
+        "state": "ACTIVE",
+        "channels": [
+            {
+                "id": "cheyenne-video",
+                "type": "MULTIMEDIA",
+                "state": "ACTIVE",
+                "sourceUrl": "rtsp://host.docker.internal:8554/Cheyenne_Handoff.ts"
+            },
+            {
+                "id": "cheyenne-telemetry",
+                "type": "TELEMETRY",
+                "state": "ACTIVE",
+                "kafkaTopic": "telemetry-stream",
+                "kafkaPartition": 3
+            }
+        ]
+    },
+    {
+        "id": "uav-esri-02",
+        "name": "Esri Florida UAV 2",
+        "state": "ACTIVE",
+        "channels": [
+            {
+                "id": "esri-video",
+                "type": "MULTIMEDIA",
+                "state": "ACTIVE",
+                "sourceUrl": "rtsp://host.docker.internal:8554/Esri_multiplexer_1.ts"
+            },
+            {
+                "id": "esri-telemetry",
+                "type": "TELEMETRY",
+                "state": "ACTIVE",
+                "kafkaTopic": "telemetry-stream",
+                "kafkaPartition": 4
+            }
+        ]
     }
 ]
