@@ -26,6 +26,11 @@ export class DevicesStore {
         return this.devices.get(id);
     }
 
+    // removing a single device from the store
+    public delete(id: string): void {
+        this.devices.delete(id);
+    }
+
     // updating a device RO HLS in the store
     public updateChannelPlaybackUrl(deviceId: string, channelId: string,
         playbackUrl: string): void {

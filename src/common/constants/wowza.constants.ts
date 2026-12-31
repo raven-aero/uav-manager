@@ -6,6 +6,7 @@ export const WOWZA_CONFIG_KEYS = {
     STREAMING_PORT: 'WOWZA_STREAMING_PORT',
     USERNAME: 'WOWZA_USERNAME',
     PASSWORD: 'WOWZA_PASSWORD',
+    RECORDING_MINUTES: 'RECORDING_MINUTES',
 } as const;
 
 export const WOWZA_DEFAULTS = {
@@ -19,6 +20,7 @@ export const WOWZA_DEFAULTS = {
     STREAMING_PORT: 1936,
     USERNAME: 'admin',
     PASSWORD: 'admin123',
+    RECORDING_MINUTES: 30,
 } as const;
 
 export const WOWZA_HTTP_METHODS = {
@@ -42,6 +44,31 @@ export const WOWZA_STREAM_EXTENSIONS = {
     HLS_PLAYLIST_FILE: 'playlist.m3u8',
 } as const;
 
+export const MILLISECONDS_IN_MINUTE = 60 * 1000;
+
+// Wowza rejects a shorter body with 400, so every field is sent
+export const WOWZA_RECORDER_SETTINGS = {
+    instanceName: WOWZA_DEFAULTS.APP_INSTANCE,
+    recorderState: 'Waiting for stream',
+    defaultRecorder: false,
+    segmentationType: 'SegmentByDuration',
+    segmentSize: 0,
+    segmentSchedule: '',
+    outputPath: '',
+    baseFile: '',
+    fileFormat: 'MP4',
+    fileVersionDelegateName: 'com.wowza.wms.livestreamrecord.manager.StreamRecorderFileVersionDelegate',
+    fileTemplate: '${BaseFileName}_${RecordingStartTime}_${SegmentNumber}',
+    option: 'Version existing file',
+    recordData: true,
+    startOnKeyFrame: true,
+    splitOnTcDiscontinuity: false,
+    moveFirstVideoFrameToZero: true,
+    currentSize: 0,
+    currentDuration: 0,
+    recordingStartTime: '',
+} as const;
+
 export const WOWZA_QUERY_PARAMS = {
     CONNECT_APP_NAME: 'connectAppName',
     APP_INSTANCE: 'appInstance',
@@ -57,6 +84,12 @@ export const WOWZA_LOG_MESSAGES = {
 
     STOPPING_STREAM: (streamName: string) =>
         `Stopping incoming stream '${streamName}'`,
+
+    RECORDING_STARTED: (streamName: string) =>
+        `Recording of stream '${streamName}' started`,
+
+    RECORDING_FAILED: (streamName: string, error: string) =>
+        `Stream '${streamName}' is live but not recorded: ${error}`,
 
     WARN_CREATE_FAILED: (streamName: string, error: string) =>
         `Could not create stream file '${streamName}': ${error}`,
@@ -111,6 +144,17 @@ export const WOWZA_ENDPOINTS = {
         appInstance: string = WOWZA_DEFAULTS.APP_INSTANCE,
     ) =>
         `/v2/servers/${WOWZA_DEFAULTS.SERVER_NAME}/vhosts/${WOWZA_DEFAULTS.VHOST_NAME}/applications/${appName}/instances/${appInstance}/incomingstreams/${activeStreamName}/actions/disconnectStream`,
+
+    /**
+     * Recorder of one incoming stream.
+     * POST: Start recording
+     */
+    STREAM_RECORDER: (
+        activeStreamName: string,
+        appName: string = WOWZA_DEFAULTS.APP_NAME,
+        appInstance: string = WOWZA_DEFAULTS.APP_INSTANCE,
+    ) =>
+        `/v2/servers/${WOWZA_DEFAULTS.SERVER_NAME}/vhosts/${WOWZA_DEFAULTS.VHOST_NAME}/applications/${appName}/instances/${appInstance}/streamrecorders/${activeStreamName}`,
 
     /**
      * Generates client-facing HLS playlist URL.
